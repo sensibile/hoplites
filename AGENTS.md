@@ -8,11 +8,9 @@
 
 ## Git Development Workflow
 
-Before the first repository edit for a new task, read and apply `/Users/tonton/.codex/skills/worktree-first-dev/SKILL.md`.
+Create a dedicated worktree and task branch (`<type>/<short-task-slug>`), or reuse the worktree already assigned to the same task, including one prepared by the app. Implement and validate there. Preserve existing uncommitted changes. Read-only review and planning do not require a new worktree. Explicit user instructions take precedence. Commit coherent validated changes at appropriate milestones without separate approval. For non-code tasks, complete push, PR creation and merge after documentation gates pass without separate approval. Code-task push and merge follow the remote delegation scope below.
 
-Read `.taeguk/rules/index.md` before planning and apply Taeguk rules to explicitly assigned workflows.
-
-Create a dedicated worktree and task branch, or reuse the worktree already assigned to the same task, including one prepared by the app. Implement and validate there. Preserve existing uncommitted changes. Read-only review and planning do not require a new worktree. Explicit user instructions take precedence. Commit coherent validated changes at appropriate milestones without separate approval. For non-code tasks, complete push, PR creation and merge after documentation gates pass without separate approval. Code-task push and merge follow the remote delegation scope below and the Codex Push Preparation gate.
+Taeguk 실험 번들과 Codex 리뷰 gate는 종료하고 `tstack` 기반 워크플로우로 전환했다([ADR 0015](docs/adr/0015-retire-taeguk-and-codex-gates.md)).
 
 ## CONFIDENTIAL
 
@@ -49,11 +47,11 @@ Hoplites의 최종 목표는 납품·배포 아티팩트의 구성요소를 파�
 
 ## Implementation Languages
 
-- 웹앱 및 서버 기능: Elixir.
-- 복잡한 로직이 필요한 CLI: Rust.
-- 스크립트로 충분한 처리 및 실험: Python.
+- 1순위 (모든 애플리케이션 기본 — 웹앱·서버, CLI, 파서·분석 엔진): Rust.
+- 2순위 (Rust 생태계가 아직 못 따라온 주제 보완): Go.
+- 제한적 보조 (데이터 처리·집계·실험 분석): Python.
 
-현재 목표, 실험 기준, 미검증 사항은 `docs/project-direction.md`와 관련 실험 문서를 따른다. 전체 배포 관리 시스템을 한 번에 구현하는 것으로 범위를 확대하지 않는다.
+세부 결정은 [ADR 0014](docs/adr/0014-implementation-languages.md)를 따른다. 현재 목표, 실험 기준, 미검증 사항은 `docs/project-direction.md`와 관련 실험 문서를 따른다. 기존 SBOM·SAST Python 실험 스크립트는 즉시 재작성하지 않고 유지하며, 전체 배포 관리 시스템을 한 번에 구현하는 것으로 범위를 확대하지 않는다.
 
 ## Development Policy
 
@@ -77,36 +75,24 @@ Hoplites의 최종 목표는 납품·배포 아티팩트의 구성요소를 파�
 - 파일의 소유 관계와 hash가 확인되고 별도 소프트웨어가 아닌 설치 인벤토리·문서 등은 원본과 sidecar에 보존하고 관리 대상에 연결한다. 보존 필요만으로 DT용 BOM의 독립 구성요소로 유지하지 않는다. 소유 관계가 미확인인 파일은 조사 대상으로 유지하며 개수를 줄이려고 제외하지 않는다.
 - 보수적인 처리마다 막으려는 구체적 손실과 사용자 판단에 기여하는 이유를 확인한다. 목적에 기여하지 않는 처리는 규칙과 검증을 보완한다. 결과 보고에 목적 적합성의 통과·미해결 및 근거를 남기며 기술 검사 통과만으로 전체 완료를 주장하지 않는다.
 
-- 문서만 변경한 작업은 내용 일관성, 로컬 링크와 `git diff --check`를 확인한다. 실행 코드·테스트·빌드/배포 설정·의존성·migration·실행 가능한 보안 통제가 바뀌지 않았으면 Codex Security와 독립 리뷰를 필수로 실행하지 않는다. AGENTS.md와 작업 절차·ADR 같은 지침 문서도 이 구분을 적용한다.
-- 코드 또는 실행 설정이 포함된 작업은 변경에 맞는 테스트와 아래 보안·독립 리뷰 절차를 적용한다. 파일 확장자만으로 문서 전용이라고 판단하지 않는다.
-- 문서 전용 변경은 누적 PR 범위를 pre-push 문서 gate와 GitHub documentation-policy로 검증한다. hooksPath 우회는 허용하지 않는다. 검증 통과 후 PR·merge까지 진행한다. 머지는 코드 PR과 같이 GitHub Codex PR 리뷰와 `codex-review` success를 거친다.
-
-## Codex Push Preparation
-
-아래 절차는 코드 또는 실행 설정 변경에 적용한다. 문서 전용 작업은 위 검증 기준을 따른다.
-
-- push 요청 시 `./scripts/prepare-push origin BRANCH`로 원격/ref/main과 base/head가 고정된 계획을 만든다. 기존 브랜치도 누적 PR 범위를 검사한다. 준비 명령은 검사나 push를 실행하지 않는다.
-- 계획의 정확한 scan_base/head에 `$codex-security:security-diff-scan`의 전체 절차를 적용하고 sealed canonical 결과를 보존한다.
-- 같은 범위를 구현 대화 없이 독립 에이전트에게 리뷰시킨다. **push 준비 과정의 이 독립 리뷰에 한해 에이전트 실행을 명시적으로 허용한다.** 코드·요구사항·검증 근거만 전달하고 수정·commit·push 권한은 주지 않는다. 외부 모델 데이터 전달 승인 조건도 적용한다.
-- `./scripts/review-gate record PLAN_JSON COMPLETED_SCAN_DIR AGENT_JSON`으로 완료 결과를 등록한다. 수동 security pass, 범위 축소, 미해결 coverage, 취약점, 변경된 증적은 통과시키지 않는다.
-- 검사 뒤 head 또는 원격 main이 바뀌면 새 계획과 새 검사를 수행한다. 보안 검사와 독립 리뷰가 완료되지 않았다면 push가 준비됐다고 보고하지 않는다.
+- 문서만 변경한 작업은 내용 일관성, 로컬 링크와 `git diff --check`를 확인한다. 실행 코드·테스트·빌드/배포 설정·의존성·migration·실행 가능한 보안 통제가 바뀌지 않았으면 독립 코드 리뷰를 필수로 실행하지 않는다. AGENTS.md와 작업 절차·ADR 같은 지침 문서도 이 구분을 적용한다.
+- 코드 또는 실행 설정이 포함된 작업은 변경에 맞는 테스트와 `tstack` 기반 독립 리뷰(`t-reviewer` 등) 및 로컬 검증(`scripts/check-config`)을 적용한다. 파일 확장자만으로 문서 전용이라고 판단하지 않는다.
+- 문서 변경은 누적 PR 범위를 pre-push(`scripts/pre-push-check`)와 GitHub `documentation-policy`로 검증한다. hooksPath 우회는 허용하지 않는다.
 
 ## 리모트 저장소 위임 범위
 
-2026-10-23 BOSS가 `sensibile/hoplites` 리모트 관리를 아래 범위로 위임했다.
+2026-10-23 BOSS가 `sensibile/hoplites` 리모트 관리를 아래 범위로 위임했고, 2026-12-24 `codex-review` 필수 체크 해제를 승인했다([ADR 0015](docs/adr/0015-retire-taeguk-and-codex-gates.md)).
 
-- 자율 처리: 작업 브랜치 생성, commit, push, PR 생성, CI 확인·수정, 필수 gate를 통과한 PR의 squash merge, 머지된 브랜치·worktree 정리. 코드 push는 Codex Push Preparation gate를 통과해야 하며 위임이 gate 우회를 허용하지 않는다.
-- 처리 후 보고: main ruleset, 머지 방식 설정, label·milestone, workflow 변경.
+- 자율 처리: 작업 브랜치 생성, commit, push, PR 생성, CI 확인·수정, 필수 gate를 통과한 PR의 squash merge, 머지된 브랜치·worktree 정리.
+- 처리 후 보고: main ruleset(보호 규칙 해제 제외), 머지 방식 설정, label·milestone, workflow 변경.
 - BOSS 승인 필요: main force push·히스토리 재작성, 보호 규칙 해제, 릴리스 태그·GitHub Release, collaborator·권한 변경, secret 변경, visibility 변경·저장소 삭제, 외부 메시징.
-- 서버 정책: ruleset `main protection`(PR 필수, review thread 해소, squash만, `documentation-policy`·`codex-review` 통과, CodeQL errors·high 이상 차단, 삭제·force push 금지, bypass 없음). `codex-review`는 2026-10-26 gate 머지 뒤 추가했다. 머지 후 원격 브랜치는 자동 삭제한다.
-- Codex 리뷰 gate(2026-10-25 BOSS 결정): gate는 `codex-review` status 판정만 하며 리뷰 요청·머지·시간 기준 통과가 없다. 리뷰 요청과 머지는 PR을 맡은 세션이 BOSS 계정으로 한다. PR 제목·본문·댓글에는 리뷰 요청 댓글 말고는 `@codex` 문자열을 쓰지 않는다(백틱 안도 클라우드 작업을 부른다). 2분 안에 리뷰 요약이 없을 때, 새 커밋 push·무효 표식 뒤, `running` 10분 정지 시 요청하고, 머지는 `codex-review` success와 미해결 thread 0일 때 `--match-head-commit`으로 auto-merge를 켠다(draft·`no-auto-merge` 제외). 절차: [리모트 저장소 운영](docs/repository-operations.md).
-- 저장소 설정(2026-10-23, `sensibile/taeguk`과 동일 구성): squash merge만 허용(제목·본문은 PR 제목·본문), auto-merge 허용, Dependabot alerts·security updates, secret scanning·push protection, CodeQL default setup(actions, python). taeguk과의 차이는 필수 체크 이름(저장소별 CI `documentation-policy`)뿐이다. 최신 main 기준 검사(strict)는 taeguk과 같게 사용하지 않는다.
+- 서버 정책: ruleset `main protection`(PR 필수, review thread 해소, squash만, `documentation-policy` 통과, CodeQL errors·high 이상 차단, 삭제·force push 금지, bypass 없음). 머지 후 원격 브랜치는 자동 삭제한다. 절차: [리모트 저장소 운영](docs/repository-operations.md).
+- 저장소 설정: squash merge만 허용(제목·본문은 PR 제목·본문), auto-merge 허용, Dependabot alerts·security updates, secret scanning·push protection, CodeQL default setup(actions, python). 최신 main 기준 검사(strict)는 사용하지 않는다.
 
 ## 공통 문서 gate 및 브랜치 정책
 
-- 새 브랜치는 `feat|fix|refactor|test|docs|chore` 중 작업 의도에 맞는 `<type>/<short-task-slug>`를 사용한다. `codex/` 기본값보다 우선한다.
-- [문서 작업 규칙](docs/documentation-policy.md)을 적용한다. 문서 전용 작업은 문서 gate를 통과하면 코드 리뷰 절차인 로컬 push gate(Codex Security 검사·독립 리뷰)를 생략한다. GitHub Codex PR 리뷰와 필수 체크 `codex-review`는 면제하지 않는다(2026-10-26 BOSS 결정). 코드 또는 실행 설정 변경이 섞이면 기존 리뷰 절차를 적용한다.
-- 문서 gate 구현·변경 자체는 코드 작업이다. 자동 commit 권한이 코드 push·merge나 실패한 gate 우회를 허용하지 않는다.
+- 새 브랜치는 `feat|fix|refactor|test|docs|chore` 중 작업 의도에 맞는 `<type>/<short-task-slug>`를 사용한다.
+- [문서 작업 규칙](docs/documentation-policy.md)을 적용한다. 문서 gate 구현·변경 자체는 코드 작업이다. 자동 commit 권한이 실패한 gate 우회를 허용하지 않는다.
 
 ## 정보 보강 완료 보고의 실행 검사
 

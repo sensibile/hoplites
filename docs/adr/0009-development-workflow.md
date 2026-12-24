@@ -1,6 +1,6 @@
 # ADR 0009: 공통 개발 정책과 검증 훅
 
-- 상태: 채택
+- 상태: 채택 (sealed Codex push gate 부분은 [ADR 0015](0015-retire-taeguk-and-codex-gates.md)로 대체)
 - 날짜: 2026-10-03
 
 ## 배경

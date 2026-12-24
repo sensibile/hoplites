@@ -1,6 +1,6 @@
 # 0001 언어와 단계별 범위
 
-- 상태: Accepted
+- 상태: Accepted (구현 언어 결정은 [ADR 0014](0014-implementation-languages.md)로 대체; 장기 목표와 단계별 범위는 유지)
 - 날짜: 2026-10-03
 
 ## 배경
