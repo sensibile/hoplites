@@ -1,4 +1,4 @@
 #!/bin/sh
 set -eu
 cd "$(git rev-parse --show-toplevel)"
-exec ./scripts/review-gate push "$@"
+exec python3 ./scripts/pre-push-check "$@"

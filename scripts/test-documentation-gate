@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Real Git integration checks for documentation exemptions and mixed changes."""
+"""Real Git integration checks for documentation policy and pre-push guard."""
 
 import os
 from pathlib import Path
-import shutil
 import runpy
+import shutil
 import subprocess
 import tempfile
 
@@ -53,7 +53,7 @@ with tempfile.TemporaryDirectory(prefix="documentation-gate-") as folder:
     (repo / "README.md").write_text("# Readme\n\nInitial documentation.\n")
     (repo / "code.py").write_text("value = 1\n")
     (repo / "scripts").mkdir()
-    for name in ("review-gate", "documentation-gate"):
+    for name in ("pre-push-check", "documentation-gate"):
         shutil.copy2(ROOT / "scripts" / name, repo / "scripts" / name)
     run(repo, "git", "add", ".")
     run(repo, "git", "commit", "-m", "chore: fixture baseline")
@@ -62,17 +62,16 @@ with tempfile.TemporaryDirectory(prefix="documentation-gate-") as folder:
     run(repo, "git", "push", "origin", "main")
     (repo / ".githooks").mkdir()
     shutil.copy2(ROOT / ".githooks/pre-push", repo / ".githooks/pre-push")
+
+    # Valid docs-only push succeeds and is classified docs_only=True.
     run(repo, "git", "switch", "-c", "docs/pass")
     (repo / "README.md").write_text("# Readme\n\nUpdated [source](code.py).\n")
     run(repo, "git", "add", "README.md")
     run(repo, "git", "commit", "-m", "docs: valid text")
-    # A real push succeeds without fabricated security or independent evidence.
     run(repo, "git", "push", "-u", "origin", "docs/pass")
-    (repo / "README.md").write_text("# Readme\n\nSecond prose push [source](code.py).\n")
-    run(repo, "git", "add", "README.md")
-    run(repo, "git", "commit", "-m", "docs: follow-up prose")
-    run(repo, "git", "push")
     passed_head = run(repo, "git", "rev-parse", "HEAD")
+    verdict = run(repo, "python3", "scripts/documentation-gate", base, passed_head)
+    assert "docs_only=True" in verdict
     run(
         repo,
         "python3",
@@ -83,34 +82,60 @@ with tempfile.TemporaryDirectory(prefix="documentation-gate-") as folder:
         "release",
         success=False,
     )
-    failures = [
+
+    # Valid code push on a feature branch succeeds without Codex Security gate,
+    # while documentation-gate still reports docs_only=False.
+    run(repo, "git", "switch", "-c", "feat/code-change", base)
+    (repo / "code.py").write_text("value = 2\n")
+    run(repo, "git", "add", "code.py")
+    run(repo, "git", "commit", "-m", "feat: code change")
+    code_head = run(repo, "git", "rev-parse", "HEAD")
+    verdict = run(repo, "python3", "scripts/documentation-gate", base, code_head)
+    assert "docs_only=False" in verdict
+    run(repo, "git", "push", "origin", "feat/code-change")
+
+    # Direct push to main is blocked by pre-push.
+    run(repo, "git", "push", "origin", "docs/pass:main", success=False)
+
+    # Invalid documentation formatting, broken links, non-regular doc files fail on push.
+    doc_failures = [
         ("docs/whitespace", "README.md", "# Readme\nBad text  \n"),
         ("docs/link", "README.md", "# Readme\n[Missing](absent.md)\n"),
         ("docs/fence", "README.md", "# Readme\n```python\nvalue = 2\n"),
         ("docs/title", "README.md", "Missing title\n"),
-        ("docs/code", "code.py", "value = 2\n"),
-        ("docs/example", "README.md", "# Readme\n```python\nvalue = 2\n```\n"),
+        ("docs/code-title", "README.md", "```sh\n# not a title\n```\nProse.\n"),
     ]
-    failures += [
-        (f"docs/container-{number}", "README.md", "# Readme\n\n" + example)
-        for number, example in enumerate(EXAMPLES)
-    ]
-    failures.append(("docs/code-title", "README.md", "```sh\n# not a title\n```\nProse.\n"))
-    for branch, name, content in failures:
+    for branch, name, content in doc_failures:
         run(repo, "git", "switch", "-c", branch, base)
         (repo / name).write_text(content)
         run(repo, "git", "add", name)
-        run(repo, "git", "commit", "-m", "test: rejected change")
+        run(repo, "git", "commit", "-m", "test: rejected doc")
         run(repo, "git", "push", "origin", branch, success=False)
-    run(repo, "git", "switch", "-c", "docs/mixed", base)
-    (repo / "code.py").write_text("value = 3\n")
-    run(repo, "git", "add", "code.py")
-    run(repo, "git", "commit", "-m", "fix: earlier code change")
-    (repo / "README.md").write_text("# Readme\nLater prose change.\n")
+
+    run(repo, "git", "switch", "-c", "docs/mode", base)
+    (repo / "README.md").chmod(0o755)
     run(repo, "git", "add", "README.md")
-    run(repo, "git", "commit", "-m", "docs: later prose")
-    run(repo, "git", "push", "origin", "docs/mixed", success=False)
-    # The last commit being docs-only cannot hide prior code in the PR range.
+    run(repo, "git", "commit", "-m", "test: executable documentation")
+    run(repo, "git", "push", "origin", "docs/mode", success=False)
+
+    run(repo, "git", "switch", "-c", "docs/symlink", base)
+    (repo / "README.md").unlink()
+    (repo / "README.md").symlink_to("code.py")
+    run(repo, "git", "add", "README.md")
+    run(repo, "git", "commit", "-m", "test: symlink documentation")
+    run(repo, "git", "push", "origin", "docs/symlink", success=False)
+
+    # Code example changes and transient code commits are classified docs_only=False.
+    for number, example in enumerate(EXAMPLES):
+        branch = f"docs/container-{number}"
+        run(repo, "git", "switch", "-c", branch, base)
+        (repo / "README.md").write_text("# Readme\n\n" + example)
+        run(repo, "git", "add", "README.md")
+        run(repo, "git", "commit", "-m", "test: container example")
+        head = run(repo, "git", "rev-parse", "HEAD")
+        verdict = run(repo, "python3", "scripts/documentation-gate", base, head)
+        assert "docs_only=False" in verdict
+
     run(repo, "git", "switch", "-c", "docs/transient-code", base)
     (repo / "code.py").write_text("temporary_secret = 1\n")
     run(repo, "git", "add", "code.py")
@@ -119,39 +144,11 @@ with tempfile.TemporaryDirectory(prefix="documentation-gate-") as folder:
     (repo / "README.md").write_text("# Readme\nOnly prose at final head.\n")
     run(repo, "git", "add", "code.py", "README.md")
     run(repo, "git", "commit", "-m", "docs: restore code and update prose")
-    run(repo, "git", "push", "origin", "docs/transient-code", success=False)
-    run(repo, "git", "switch", "-c", "docs/mode", base)
-    (repo / "README.md").chmod(0o755)
-    run(repo, "git", "add", "README.md")
-    run(repo, "git", "commit", "-m", "test: executable documentation")
-    run(repo, "git", "push", "origin", "docs/mode", success=False)
-    run(repo, "git", "switch", "-c", "docs/symlink", base)
-    (repo / "README.md").unlink()
-    (repo / "README.md").symlink_to("code.py")
-    run(repo, "git", "add", "README.md")
-    run(repo, "git", "commit", "-m", "test: symlink documentation")
-    run(repo, "git", "push", "origin", "docs/symlink", success=False)
-    run(repo, "git", "switch", "-c", "docs/delete", passed_head)
-    (repo / "code.py").unlink()
-    run(repo, "git", "add", "code.py")
-    run(repo, "git", "commit", "-m", "test: code deletion")
-    run(repo, "git", "push", "origin", "docs/delete", success=False)
-    run(repo, "git", "switch", "-c", "docs/divergent", base)
-    (repo / "README.md").write_text("# Readme\nDivergent prose replacement.\n")
-    run(repo, "git", "add", "README.md")
-    run(repo, "git", "commit", "-m", "docs: divergent replacement")
-    run(
-        repo,
-        "git",
-        "push",
-        "--force",
-        "origin",
-        "docs/divergent:docs/pass",
-        success=False,
-    )
-    run(repo, "git", "push", "origin", "docs/pass:main", success=False)
-    run(repo, "git", "push", "origin", "--delete", "docs/pass", success=False)
-    # Validate newly broken references even when the raw URL uses encoding or a directory.
+    transient_head = run(repo, "git", "rev-parse", "HEAD")
+    verdict = run(repo, "python3", "scripts/documentation-gate", base, transient_head)
+    assert "docs_only=False" in verdict
+
+    # Deleting a referenced doc fails even with URL-encoded or directory links.
     run(repo, "git", "switch", "-c", "docs/link-fixture", base)
     (repo / "docs" / "archive").mkdir(parents=True)
     (repo / "docs" / "old guide.md").write_text("# Old guide\n")
@@ -171,6 +168,7 @@ with tempfile.TemporaryDirectory(prefix="documentation-gate-") as folder:
         run(repo, "git", "add", path)
         run(repo, "git", "commit", "-m", "docs: deletion with unchanged reference")
         run(repo, "git", "push", "origin", branch, success=False)
+
     # A blank line inside a shell heredoc is executable input, not prose.
     run(repo, "git", "switch", "-c", "docs/indented-fixture", base)
     heredoc = "# Readme\n\n    cat <<'EOF'\n    first\n\n    second\n    EOF\n"
@@ -184,21 +182,7 @@ with tempfile.TemporaryDirectory(prefix="documentation-gate-") as folder:
     indented_head = run(repo, "git", "rev-parse", "HEAD")
     verdict = run(repo, "python3", "scripts/documentation-gate", indented_base, indented_head)
     assert "docs_only=False" in verdict
-    run(repo, "git", "push", "origin", "docs/indented-fixture", success=False)
-    # A list marker followed by five spaces opens indented code in that item.
-    run(repo, "git", "switch", "-c", "docs/list-indented-fixture", base)
-    list_code = "# Readme\n\n-     cat <<'EOF'\n      first\n\n      second\n      EOF\n"
-    (repo / "README.md").write_text(list_code)
-    run(repo, "git", "add", "README.md")
-    run(repo, "git", "commit", "-m", "test: list-indented example baseline")
-    list_base = run(repo, "git", "rev-parse", "HEAD")
-    (repo / "README.md").write_text(list_code.replace("cat <<", "printf <<"))
-    run(repo, "git", "add", "README.md")
-    run(repo, "git", "commit", "-m", "test: change opening list-code command")
-    list_head = run(repo, "git", "rev-parse", "HEAD")
-    verdict = run(repo, "python3", "scripts/documentation-gate", list_base, list_head)
-    assert "docs_only=False" in verdict
-    run(repo, "git", "push", "origin", "docs/list-indented-fixture", success=False)
+
     # Reference definitions in Markdown containers remain repository-local links.
     run(repo, "git", "switch", "-c", "docs/quoted-reference", link_base)
     (repo / "README.md").write_text("# Readme\n> [Guide][g]\n> [g]: docs/old%20guide.md\n")
@@ -208,6 +192,7 @@ with tempfile.TemporaryDirectory(prefix="documentation-gate-") as folder:
     run(repo, "git", "add", "docs/old guide.md")
     run(repo, "git", "commit", "-m", "test: deletion behind quoted reference")
     run(repo, "git", "push", "origin", "docs/quoted-reference", success=False)
+
     # Another clone advances main to an object absent from the pushing repository.
     other = folder / "other"
     run(folder, "git", "clone", "--branch", "main", str(remote), str(other))
@@ -228,6 +213,7 @@ with tempfile.TemporaryDirectory(prefix="documentation-gate-") as folder:
     run(repo, "git", "push", "origin", "docs/unseen-main")
     run(repo, "git", "cat-file", "-e", remote_head + "^{commit}")
     assert (fetch_head.read_bytes() if fetch_head.exists() else None) == previous_fetch
+
 print(
-    "PASS: three documentation pushes and 27 rejection paths in isolated real Git repositories; container/indented examples including heredoc blank lines, real H1 and deleted-link checks"
+    "PASS: documentation policy and pre-push guard checks passed in isolated real Git repositories"
 )

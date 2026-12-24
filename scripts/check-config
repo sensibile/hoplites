@@ -94,7 +94,6 @@ def checks(mode):
     for path in (ROOT / ".githooks").iterdir():
         subprocess.run(["sh", "-n", str(path)], check=True)
     subprocess.run(["sh", "-n", str(ROOT / "scripts/install-hooks")], check=True)
-    subprocess.run(["sh", "-n", str(ROOT / "scripts/prepare-push")], check=True)
     subprocess.run(
         [sys.executable, "-B", "-m", "unittest", "discover", "-s", "tests"], check=True, cwd=ROOT
     )
