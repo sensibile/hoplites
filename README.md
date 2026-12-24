@@ -64,4 +64,4 @@ python3 scripts/image_pipeline.py eclipse-temurin:21-jre-noble --upload --vex
 - `fixtures/`: 합성 입력과 도구 출력 샘플
 - `tests/`: 계약 및 실행 검증
 
-웹앱·서버는 Elixir, 복잡한 CLI는 Rust, 스크립트로 충분한 작업은 Python을 사용합니다. 패키징과 CI 실행 환경은 아직 결정하지 않았습니다.
+모든 애플리케이션의 기본 구현 언어는 Rust이며, Rust 생태계가 아직 충분히 따라오지 못한 주제에 한해 Go를 사용합니다. Python은 데이터 처리·실험 보조 영역에만 제한적으로 사용합니다([ADR 0014](docs/adr/0014-implementation-languages.md)). 패키징과 CI 실행 환경은 첫 Rust/Go 슬라이스 구현 시 결정합니다.

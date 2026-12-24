@@ -19,3 +19,5 @@
 - [0011 Codex 리뷰 gate와 세션의 리뷰 요청·머지](0011-codex-review-gate.md)
 - [0012 비배포판 CVE의 코드 포함 판정 VEX](0012-code-presence-vex.md)
 - [0013 SAST 엔진 다중화와 에이전트 보완 루프의 측정 방식](0013-sast-engine-agent-loop.md)
+- [0014 구현 언어 기준: Rust 1순위, Go 보완, Python 데이터 처리 한정](0014-implementation-languages.md)
+- [0015 Taeguk 번들 및 Codex 리뷰 gate 종료와 tstack 기반 전환](0015-retire-taeguk-and-codex-gates.md)

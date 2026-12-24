@@ -26,7 +26,7 @@ python3 -m venv .venv
 
 ## 작업 순서
 
-1. 원격 source/target SHA와 관련 PR 상태를 확인하고 `worktree-first-dev`로 작업 공간을 준비한다.
+1. 원격 source/target SHA와 관련 PR 상태를 확인하고 전용 worktree·작업 브랜치를 준비한다.
 2. core에는 명시적 입력과 결과를, shell에는 I/O·환경·상태 변경을 둔다. 실제 I/O 통합 검증과 fake 계약 검증을 구분한다.
 3. 코드 작성 후 아래 명령으로 변경 Python만 포맷한다. 결과 diff를 확인하고 의도한 파일을 직접 stage한다.
 
@@ -36,7 +36,7 @@ python3 scripts/check-config
 ```
 
 4. 검증된 변경은 적절한 시점에 별도 승인 없이 한 의도로 commit하고 `feat|fix|refactor|test|docs|chore:` 제목을 사용한다.
-5. 코드·실행 설정 변경은 push 승인 후 계획 → 보안 검사 → 독립 리뷰 → sealed 결과 등록 → push → PR 순서를 따른다. 문서 전용 변경은 아래 구분을 따른다. 상세 명령과 증적 형식은 [DEVELOPMENT.md](../DEVELOPMENT.md)에 있다.
+5. 코드·실행 설정 변경은 `tstack` 독립 리뷰와 테스트를 거친 뒤 push → PR → 필수 체크 통과 후 squash merge한다. 상세 절차는 [DEVELOPMENT.md](../DEVELOPMENT.md)와 [리모트 저장소 운영](repository-operations.md)에 있다.
 
 `post-code`는 Git의 자동 이벤트가 아니다. 에이전트·편집기가 명시적으로 호출하며 자동 staging을 하지 않는다. 기존 Python 전체를 일괄 포맷하지 않고 현재 `HEAD` 대비 변경한 파일과 새 Python 파일만 처리한다.
 
@@ -74,34 +74,32 @@ pre-commit은 unstaged tracked 변경과 non-ignored untracked 파일을 차단�
 
 ```sh
 python3 scripts/test-development-hooks
-python3 scripts/test-push-gate
+python3 scripts/test-documentation-gate
 ```
 
-두 테스트는 임시 저장소만 변경한다. push gate 테스트의 canonical 결과는 공식 예제에서 만든 **합성 fixture**이며 실제 Hoplites 보안 검사나 독립 리뷰가 아니다.
+두 테스트는 임시 저장소만 변경한다.
 
 ## 가져온 정책과 Hoplites 조정
 
 | 설정 | 적용 |
 | --- | --- |
 | FC/IS·mock 최소화·한 의도 commit | AGENTS.md 공통 지침 |
-| 작성 후 포맷·커밋 전 검사 | Ruff 및 기존 Python/SQL/문서 검사로 대체 |
-| sealed 보안·독립 리뷰 pre-push | Acropolis gate를 가져와 누적 PR 범위와 main 변경 검증 추가 |
+| 작성 후 포맷·커밋 전 검사 | Ruff 및 기존 Python/SQL/문서 검사 |
+| pre-push 가드 | `main` 직접 push 차단 및 `documentation-gate` 실행([ADR 0015](adr/0015-retire-taeguk-and-codex-gates.md)) |
 | PR 템플릿 | SBOM 표준 필드·변경/제외 증적·미해결 확인 항목 추가 |
-| main 서버 보호 | 관리자 적용, force push·삭제 금지, 대화 해결 요구 |
+| main 서버 보호 | PR 필수, squash만, review thread 해소, `documentation-policy`, CodeQL, force push·삭제 금지 |
 | submodule 검사 | 현재 Hoplites에 submodule이 없어 제외 |
 | 구조 변경 디텍터 | 연구 단계이므로 필수 gate에서 제외 |
 | Linear 계획·구현 | 설치된 공통 skill 사용; 프로젝트나 티켓은 자동 생성하지 않음 |
 
-`CONFIDENTIAL`의 표준 BOM 보강·불확실성·증적 원칙과 Elixir/Rust/Python 언어 기준은 유지했다. release 승인, 배포, SAST 등 후보 도구의 전체 도입을 이번 설정 완료로 주장하지 않는다.
+`CONFIDENTIAL`의 표준 BOM 보강·불확실성·증적 원칙은 유지하고, 언어 기준은 [ADR 0014](adr/0014-implementation-languages.md)(Rust 1순위 / Go 보완 / Python 데이터 처리 한정)를 따른다. release 승인, 배포, SAST 등 후보 도구의 전체 도입을 이번 설정 완료로 주장하지 않는다.
 
 ## 보장 범위
 
-로컬 훅은 우회 가능하다. sealed 결과는 내용 일관성과 범위를 검사하며 모델 실행을 암호학적으로 증명하지 않는다. 독립 리뷰 JSON은 실제 리뷰어의 attestation이다. 외부 모델로 소스·요구사항·검증 근거를 전달하기 전 BOSS의 데이터 전달 승인을 확인한다.
-
-현재 main 서버 보호에는 required CI status나 required approving review를 추가하지 않았다. 가져온 Acropolis 서버 설정도 이 항목들은 비어 있었다. 서버 보호와 로컬 보안·독립 리뷰 gate의 보장 범위를 구분한다. CI·서버에서 동일 검사를 강제하는 작업은 별도다.
+로컬 훅은 우회 가능하다. 외부 모델로 소스·요구사항·검증 근거를 전달하기 전 BOSS의 데이터 전달 승인을 확인한다. 서버 보호 규칙과 필수 체크 현황은 [리모트 저장소 운영](repository-operations.md)에 기록한다.
 
 ## 문서 전용 작업
 
-실행 코드·테스트·빌드/배포 설정·의존성·migration·실행 가능한 보안 통제가 바뀌지 않는 문서 작업은 내용·로컬 링크·diff 확인으로 검증한다. AGENTS.md와 작업 지침·ADR도 문서 작업으로 구분한다. 보안 스캔과 독립 리뷰를 의무로 실행하지 않는다.
+실행 코드·테스트·빌드/배포 설정·의존성·migration·실행 가능한 보안 통제가 바뀌지 않는 문서 작업은 내용·로컬 링크·diff 확인으로 검증한다. AGENTS.md와 작업 지침·ADR도 문서 작업으로 구분한다.
 
-문서 전용 변경은 [문서 작업 규칙](documentation-policy.md)에 따라 pre-push 문서 gate와 GitHub documentation-policy를 통과해야 한다. 훅을 우회하지 않는다. 완성 후 별도 승인 없이 push·PR 생성·squash merge까지 진행하며 서버 보호 규칙을 유지한다.
+문서 전용 변경은 [문서 작업 규칙](documentation-policy.md)에 따라 pre-push 문서 gate와 GitHub `documentation-policy`를 통과해야 한다. 훅을 우회하지 않는다. 완성 후 별도 승인 없이 push·PR 생성·squash merge까지 진행하며 서버 보호 규칙을 유지한다.
