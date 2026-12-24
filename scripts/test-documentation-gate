@@ -30,15 +30,17 @@ assert any(
 )
 
 
-def run(repo, *args, success=True):
+def run(repo, *args, success=True, expect_err=None, stdin=None):
     env = os.environ.copy()
     for key in subprocess.check_output(
         ["git", "rev-parse", "--local-env-vars"], text=True
     ).splitlines():
         env.pop(key, None)
-    result = subprocess.run(args, cwd=repo, env=env, capture_output=True, text=True)
+    result = subprocess.run(args, cwd=repo, env=env, input=stdin, capture_output=True, text=True)
     if (result.returncode == 0) != success:
         raise AssertionError(result.stdout + result.stderr)
+    if expect_err is not None and expect_err not in result.stderr:
+        raise AssertionError(f"expected {expect_err!r} in stderr:\n{result.stderr}")
     return result.stdout.strip()
 
 
@@ -81,6 +83,7 @@ with tempfile.TemporaryDirectory(prefix="documentation-gate-") as folder:
         "--target-branch",
         "release",
         success=False,
+        expect_err="documentation automation requires main as PR target",
     )
 
     # Valid code push on a feature branch succeeds without Codex Security gate,
@@ -94,36 +97,110 @@ with tempfile.TemporaryDirectory(prefix="documentation-gate-") as folder:
     assert "docs_only=False" in verdict
     run(repo, "git", "push", "origin", "feat/code-change")
 
-    # Direct push to main is blocked by pre-push.
-    run(repo, "git", "push", "origin", "docs/pass:main", success=False)
+    # Feature branch deletion and tag pushes are allowed; direct push/delete of main is blocked.
+    run(repo, "git", "tag", "v0.0.1", code_head)
+    run(repo, "git", "push", "origin", "v0.0.1")
+    run(repo, "git", "push", "origin", "--delete", "feat/code-change")
+    run(
+        repo,
+        "git",
+        "push",
+        "origin",
+        "docs/pass:main",
+        success=False,
+        expect_err="direct push to main is blocked",
+    )
+    run(
+        repo,
+        "git",
+        "push",
+        "origin",
+        "--delete",
+        "main",
+        success=False,
+        expect_err="direct push to main is blocked",
+    )
+    run(
+        repo,
+        "git",
+        "push",
+        "origin",
+        "docs/pass",
+        "docs/pass:main",
+        success=False,
+        expect_err="direct push to main is blocked",
+    )
+
+    # Option-like or invalid SHAs are rejected before git merge-base.
+    run(
+        repo,
+        "./.githooks/pre-push",
+        "origin",
+        str(remote),
+        success=False,
+        expect_err="invalid local SHA",
+        stdin=f"refs/heads/feat --is-ancestor refs/heads/feat {'0' * 40}\n",
+    )
 
     # Invalid documentation formatting, broken links, non-regular doc files fail on push.
     doc_failures = [
-        ("docs/whitespace", "README.md", "# Readme\nBad text  \n"),
-        ("docs/link", "README.md", "# Readme\n[Missing](absent.md)\n"),
-        ("docs/fence", "README.md", "# Readme\n```python\nvalue = 2\n"),
-        ("docs/title", "README.md", "Missing title\n"),
-        ("docs/code-title", "README.md", "```sh\n# not a title\n```\nProse.\n"),
+        ("docs/whitespace", "README.md", "# Readme\nBad text  \n", "trailing whitespace or tab"),
+        ("docs/link", "README.md", "# Readme\n[Missing](absent.md)\n", "missing local link"),
+        ("docs/fence", "README.md", "# Readme\n```python\nvalue = 2\n", "unclosed fenced"),
+        ("docs/title", "README.md", "Missing title\n", "H1 title required"),
+        ("docs/code-title", "README.md", "```sh\n# not a title\n```\nProse.\n", "H1 title"),
     ]
-    for branch, name, content in doc_failures:
+    for branch, name, content, err_msg in doc_failures:
         run(repo, "git", "switch", "-c", branch, base)
         (repo / name).write_text(content)
         run(repo, "git", "add", name)
         run(repo, "git", "commit", "-m", "test: rejected doc")
-        run(repo, "git", "push", "origin", branch, success=False)
+        run(repo, "git", "push", "origin", branch, success=False, expect_err=err_msg)
+
+    # Mixed code + broken documentation push is also blocked.
+    run(repo, "git", "switch", "-c", "feat/code-bad-doc", base)
+    (repo / "code.py").write_text("value = 99\n")
+    (repo / "README.md").write_text("# Readme\n[Broken](nope.md)\n")
+    run(repo, "git", "add", "code.py", "README.md")
+    run(repo, "git", "commit", "-m", "feat: code with broken doc link")
+    run(
+        repo,
+        "git",
+        "push",
+        "origin",
+        "feat/code-bad-doc",
+        success=False,
+        expect_err="missing local link",
+    )
 
     run(repo, "git", "switch", "-c", "docs/mode", base)
     (repo / "README.md").chmod(0o755)
     run(repo, "git", "add", "README.md")
     run(repo, "git", "commit", "-m", "test: executable documentation")
-    run(repo, "git", "push", "origin", "docs/mode", success=False)
+    run(
+        repo,
+        "git",
+        "push",
+        "origin",
+        "docs/mode",
+        success=False,
+        expect_err="regular non-executable document required",
+    )
 
     run(repo, "git", "switch", "-c", "docs/symlink", base)
     (repo / "README.md").unlink()
     (repo / "README.md").symlink_to("code.py")
     run(repo, "git", "add", "README.md")
     run(repo, "git", "commit", "-m", "test: symlink documentation")
-    run(repo, "git", "push", "origin", "docs/symlink", success=False)
+    run(
+        repo,
+        "git",
+        "push",
+        "origin",
+        "docs/symlink",
+        success=False,
+        expect_err="regular non-executable document required",
+    )
 
     # Code example changes and transient code commits are classified docs_only=False.
     for number, example in enumerate(EXAMPLES):
@@ -167,7 +244,15 @@ with tempfile.TemporaryDirectory(prefix="documentation-gate-") as folder:
         (repo / path).unlink()
         run(repo, "git", "add", path)
         run(repo, "git", "commit", "-m", "docs: deletion with unchanged reference")
-        run(repo, "git", "push", "origin", branch, success=False)
+        run(
+            repo,
+            "git",
+            "push",
+            "origin",
+            branch,
+            success=False,
+            expect_err="missing local link",
+        )
 
     # A blank line inside a shell heredoc is executable input, not prose.
     run(repo, "git", "switch", "-c", "docs/indented-fixture", base)
@@ -183,6 +268,20 @@ with tempfile.TemporaryDirectory(prefix="documentation-gate-") as folder:
     verdict = run(repo, "python3", "scripts/documentation-gate", indented_base, indented_head)
     assert "docs_only=False" in verdict
 
+    # A list marker followed by five spaces opens indented code in that item.
+    run(repo, "git", "switch", "-c", "docs/list-indented-fixture", base)
+    list_code = "# Readme\n\n-     cat <<'EOF'\n      first\n\n      second\n      EOF\n"
+    (repo / "README.md").write_text(list_code)
+    run(repo, "git", "add", "README.md")
+    run(repo, "git", "commit", "-m", "test: list-indented example baseline")
+    list_base = run(repo, "git", "rev-parse", "HEAD")
+    (repo / "README.md").write_text(list_code.replace("cat <<", "printf <<"))
+    run(repo, "git", "add", "README.md")
+    run(repo, "git", "commit", "-m", "test: change opening list-code command")
+    list_head = run(repo, "git", "rev-parse", "HEAD")
+    verdict = run(repo, "python3", "scripts/documentation-gate", list_base, list_head)
+    assert "docs_only=False" in verdict
+
     # Reference definitions in Markdown containers remain repository-local links.
     run(repo, "git", "switch", "-c", "docs/quoted-reference", link_base)
     (repo / "README.md").write_text("# Readme\n> [Guide][g]\n> [g]: docs/old%20guide.md\n")
@@ -191,7 +290,62 @@ with tempfile.TemporaryDirectory(prefix="documentation-gate-") as folder:
     (repo / "docs" / "old guide.md").unlink()
     run(repo, "git", "add", "docs/old guide.md")
     run(repo, "git", "commit", "-m", "test: deletion behind quoted reference")
-    run(repo, "git", "push", "origin", "docs/quoted-reference", success=False)
+    run(
+        repo,
+        "git",
+        "push",
+        "origin",
+        "docs/quoted-reference",
+        success=False,
+        expect_err="missing local link",
+    )
+
+    # Suffix-matching decoy branch refs/heads/a/refs/heads/main must not fool main lookup.
+    # Place a broken README commit on the decoy ref, then branch a valid commit on top of it:
+    # if pre-push-check mistakenly used the decoy ref as base, README.md would not be in the diff
+    # and the push would wrongly succeed; using real refs/heads/main catches the broken README.
+    run(repo, "git", "switch", "-c", "docs/decoy-base", base)
+    (repo / "README.md").write_text("# Readme\n[Broken](nope.md)\n")
+    run(repo, "git", "add", "README.md")
+    run(repo, "git", "commit", "-m", "docs: broken decoy base")
+    decoy_head = run(repo, "git", "rev-parse", "HEAD")
+    run(folder, "git", "--git-dir", str(remote), "fetch", str(repo), decoy_head)
+    run(
+        folder,
+        "git",
+        "--git-dir",
+        str(remote),
+        "update-ref",
+        "refs/heads/a/refs/heads/main",
+        decoy_head,
+    )
+    run(repo, "git", "switch", "-c", "docs/after-decoy", decoy_head)
+    (repo / "code.py").write_text("value = 77\n")
+    run(repo, "git", "add", "code.py")
+    run(repo, "git", "commit", "-m", "feat: valid commit atop decoy")
+    run(
+        repo,
+        "git",
+        "push",
+        "origin",
+        "docs/after-decoy",
+        success=False,
+        expect_err="missing local link",
+    )
+
+    # Empty remote lacking refs/heads/main fails closed instead of silently skipping doc checks.
+    empty_remote = folder / "empty-remote.git"
+    run(folder, "git", "init", "--bare", str(empty_remote))
+    run(repo, "git", "remote", "add", "empty", str(empty_remote))
+    run(
+        repo,
+        "git",
+        "push",
+        "empty",
+        "docs/after-decoy",
+        success=False,
+        expect_err="remote refs/heads/main not found",
+    )
 
     # Another clone advances main to an object absent from the pushing repository.
     other = folder / "other"
